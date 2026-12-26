@@ -1,0 +1,1250 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>حالة البحر – الساحل الشمالي المصري</title>
+  <link rel="preconnect" href="https://unpkg.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://server.arcgisonline.com" crossorigin />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+  <script>
+    const loadJson = (url) => fetch(url, { cache: "no-cache" })
+      .then(r => { if (!r.ok) throw new Error(url); return r.json(); })
+      .catch(() => null);
+    window.__allDataP = Promise.all([
+      loadJson("data.json"),
+      loadJson("data_gefs.json"),
+      loadJson("data_wam.json"),
+      loadJson("data_ecmwf.json")
+    ]).then(([cofs, gefs, wam, ecmwf]) => ({ cofs, gefs, wam, ecmwf }));
+  </script>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #111a2e;
+      --card: #18233c;
+      --border: #263554;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-bg: rgba(56, 189, 248, 0.14);
+      --hdr-start: #0f172a;
+      --hdr-end: #0c4a6e;
+      --low: #00b050;
+      --mod: #ffc000;
+      --high: #ff3b30;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", Tahoma, Arial, sans-serif; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      background: linear-gradient(90deg, var(--hdr-start), var(--hdr-end));
+      border-bottom: 2px solid var(--accent);
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+      transition: background 0.25s ease, border-color 0.25s ease;
+    }
+
+    .brand h1 { font-size: 1.06rem; color: #fff; font-weight: 700; }
+    .brand p { font-size: 0.75rem; color: #cbd5e1; margin-top: 2px; }
+
+    .model-switch {
+      display: inline-flex;
+      background: rgba(11, 18, 32, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .model-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .model-btn::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .model-btn[data-model="cofs"]::before  { background: #38bdf8; }
+    .model-btn[data-model="gefs"]::before  { background: #f59e0b; }
+    .model-btn[data-model="wam"]::before   { background: #a78bfa; }
+    .model-btn[data-model="ecmwf"]::before { background: #34d399; }
+
+    .model-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+    .model-btn.active { color: #fff; }
+    .model-btn.active::before { background: #fff; }
+    .model-btn.active[data-model="cofs"]  { background: #0284c7; border-color: #38bdf8; }
+    .model-btn.active[data-model="gefs"]  { background: #d97706; border-color: #fbbf24; }
+    .model-btn.active[data-model="wam"]   { background: #7c3aed; border-color: #a78bfa; }
+    .model-btn.active[data-model="ecmwf"] { background: #059669; border-color: #34d399; }
+
+    .badges { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+    .badge {
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 0.76rem;
+      color: #e2e8f0;
+      white-space: nowrap;
+    }
+
+    .badge.alert { border-color: var(--mod); color: #fde68a; }
+
+    .btn {
+      border: none;
+      cursor: pointer;
+      color: #fff;
+      text-decoration: none;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 0.77rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: opacity 0.2s, transform 0.1s;
+      white-space: nowrap;
+    }
+
+    .btn:hover { opacity: 0.92; }
+    .btn:active { transform: scale(0.98); }
+    .btn-excel { background: #16a34a; }
+    .btn-log { background: #6d28d9; }
+    .btn-wa { background: #128c7e; }
+    .btn-copy { background: #2563eb; }
+    .btn-pdf { background: #dc2626; }
+
+    .main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 560px 1fr;
+      min-height: 0;
+      transition: grid-template-columns 0.25s ease;
+    }
+
+    .main.expanded { grid-template-columns: 1fr 0px; }
+    .main.expanded #map { display: none; }
+
+    aside {
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      padding: 12px 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .main.expanded aside { border-left: none; max-width: 1320px; width: 100%; margin: 0 auto; }
+    #map { width: 100%; height: 100%; z-index: 1; }
+
+    .panel-topbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .tabs {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      min-width: 240px;
+    }
+
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 7px 8px;
+      border-radius: 7px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .tab-btn.active { background: var(--card); color: var(--accent); border: 1px solid var(--accent); }
+
+    .btn-expand {
+      background: #1e293b;
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 8px 12px;
+      border-radius: 9px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .btn-expand:hover { background: var(--accent-bg); color: #fff; }
+    .tab-pane { display: none; flex-direction: column; gap: 10px; }
+    .tab-pane.active { display: flex; }
+
+    .station-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+
+    .station-header select {
+      background: var(--card);
+      color: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      flex: 1;
+      cursor: pointer;
+    }
+
+    .risk-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      white-space: nowrap;
+      display: inline-block;
+    }
+
+    .risk-low { background: var(--low); color: #fff; }
+    .risk-mod { background: var(--mod); color: #000; }
+    .risk-high { background: var(--high); color: #fff; }
+    .risk-na { background: #475569; color: #f8fafc; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 6px; text-align: center; }
+    .kpi .lbl { font-size: 0.71rem; color: var(--muted); }
+    .kpi .val { font-size: 1rem; font-weight: 700; color: #fff; margin-top: 3px; }
+    .kpi .sub { font-size: 0.7rem; color: var(--accent); margin-top: 2px; }
+    .dir-arrow { display: inline-block; font-size: 0.95rem; margin-right: 3px; }
+
+    .crit-alert {
+      background: rgba(255, 192, 0, 0.12);
+      border: 1px solid rgba(255, 192, 0, 0.55);
+      color: #fde68a;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.78rem;
+      display: none;
+    }
+
+    .box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 11px; }
+    .box h2 {
+      font-size: 0.85rem;
+      color: var(--accent);
+      margin-bottom: 9px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chart-wrap { position: relative; height: 330px; width: 100%; }
+    .overview-chart-wrap {
+      position: relative;
+      height: 450px;
+      width: 100%;
+      background: rgba(11, 18, 32, 0.65);
+      border-radius: 8px;
+      padding: 10px 8px 6px;
+      border: 1px solid var(--border);
+    }
+
+    .main.expanded .chart-wrap { height: 460px; }
+    .main.expanded .overview-chart-wrap { height: 590px; }
+
+    .chart-tools { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .chart-tool-btn {
+      background: rgba(15, 23, 42, 0.85);
+      color: #e2e8f0;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .chart-tool-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    .box.chart-fullscreen {
+      position: fixed;
+      inset: 14px;
+      z-index: 9500;
+      display: flex;
+      flex-direction: column;
+      background: #0f172a;
+      border: 1px solid var(--accent);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.85);
+      padding: 14px;
+    }
+    .box.chart-fullscreen .overview-chart-wrap,
+    .box.chart-fullscreen .chart-wrap { flex: 1; height: auto !important; min-height: 0; }
+
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.77rem; }
+    th, td { padding: 7px 5px; text-align: center; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { color: var(--muted); font-weight: 600; background: rgba(15, 23, 42, 0.55); }
+    tr.clickable { cursor: pointer; transition: background 0.15s; }
+    tr.clickable:hover { background: var(--accent-bg); }
+
+    .legend { display: flex; gap: 12px; font-size: 0.74rem; color: var(--muted); justify-content: center; padding-top: 2px; flex-wrap: wrap; }
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-left: 4px; vertical-align: middle; }
+
+    .st-marker { display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -50%); cursor: pointer; }
+    .st-badge { padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55); white-space: nowrap; line-height: 1.25; }
+    .st-name { margin-top: 2px; background: rgba(11, 18, 32, 0.84); color: #f8fafc; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600; white-space: nowrap; border: 1px solid rgba(255, 255, 255, 0.2); }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #fff;
+      border: 1px solid var(--accent);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      z-index: 9999;
+      display: none;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    }
+
+    #printReport { display: none; }
+    @media print {
+      @page { size: A4 landscape; margin: 10mm; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      html, body { background: #fff !important; color: #000 !important; height: auto !important; overflow: visible !important; display: block !important; }
+      body > *:not(#printReport) { display: none !important; }
+      #printReport { display: block; font-size: 11px; color: #000; }
+      #printReport h1 { font-size: 17px; margin-bottom: 2px; }
+      #printReport h2 { font-size: 13px; margin: 14px 0 6px; }
+      #printReport .pr-meta { font-size: 11px; color: #444; margin-bottom: 8px; }
+      #printReport table { width: 100%; border-collapse: collapse; font-size: 11px; }
+      #printReport th, #printReport td { border: 1px solid #999; padding: 4px 5px; text-align: center; white-space: nowrap; color: #000; }
+      #printReport th { background: #e5e7eb; }
+      #printReport td.pr-name { text-align: right; font-weight: 700; }
+      #printReport .pr-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-weight: 700; }
+      #printReport tr { break-inside: avoid; }
+      #printReport .pr-foot { margin-top: 8px; font-size: 10px; color: #555; }
+    }
+    canvas { touch-action: pan-y; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    @media (max-width: 980px) {
+      body { height: auto; overflow: auto; }
+      .main, .main.expanded { grid-template-columns: 1fr; }
+      #map { height: 48vh; order: -1; }
+      aside { border-left: none; border-top: 1px solid var(--border); }
+      .btn-expand { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1 id="pageTitle">حالة البحر – الساحل الشمالي المصري (COFS GFS)</h1>
+      <p id="pageSub">الهيئة المصرية العامة لحماية الشواطئ • نظام التنبؤات البحرية (COFS - GFS)</p>
+    </div>
+
+    <div class="model-switch" role="group" aria-label="اختيار نموذج التوقعات">
+      <button class="model-btn active" data-model="cofs">COFS (GFS)</button>
+      <button class="model-btn" data-model="gefs">COFS (GEFS)</button>
+      <button class="model-btn" data-model="wam">WAM</button>
+      <button class="model-btn" data-model="ecmwf">ECMWF</button>
+    </div>
+
+    <div class="badges">
+      <span class="badge" id="updatedBadge">جاري التحميل...</span>
+      <span class="badge alert" id="peakBadge">أعلى موجة متوقعة: --</span>
+      <a class="btn btn-excel" id="excelBtn" href="COFS_Latest.xlsx" download="COFS_Latest.xlsx">⬇ الإكسل</a>
+      <a class="btn btn-log" href="High_Waves_Log.xlsx" download="High_Waves_Log.xlsx" title="تحميل سجل الأمواج الفعلية الأعلى من 1.5 م">📋 سجل &gt; 1.5م</a>
+      <button class="btn btn-pdf" id="pdfBtn" title="حفظ التقرير كملف PDF">⬇ PDF</button>
+      <button class="btn btn-wa" id="waExcelBtn" title="إرسال تقرير الإكسل عبر واتساب">📲 إرسال الإكسل واتساب</button>
+      <button class="btn btn-copy" id="copyBtn" title="نسخ ملخص التقرير لواتساب">📋 نسخ الملخص</button>
+    </div>
+  </header>
+
+  <div class="main" id="mainLayout">
+    <aside>
+      <div class="panel-topbar">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="overviewPane">نظرة عامة على الساحل</button>
+          <button class="tab-btn" data-tab="stationPane">تفاصيل المحطة</button>
+        </div>
+        <button class="btn-expand" id="expandBtn" title="تكبير الجدول والرسوم لكامل الصفحة">⛶ تكبير لكامل الصفحة</button>
+      </div>
+
+      <div id="overviewPane" class="tab-pane active">
+        <div class="box" id="overviewChartBox">
+          <h2>
+            <span>السلسلة الزمنية لارتفاع الموج لجميع المحطات (EET)</span>
+            <div class="chart-tools">
+              <button class="chart-tool-btn" id="ovZoomIn">+</button>
+              <button class="chart-tool-btn" id="ovZoomOut">−</button>
+              <button class="chart-tool-btn" id="ovResetZoom">↺ ضبط</button>
+              <button class="chart-tool-btn" id="ovFullBtn">⛶ ملء الشاشة</button>
+            </div>
+          </h2>
+          <div class="overview-chart-wrap"><canvas id="overviewChart"></canvas></div>
+        </div>
+
+        <div class="box">
+          <h2>
+            <span>مقارنة قطاعات الساحل (من الغرب للشرق)</span>
+            <span style="font-size:0.7rem;color:#94a3b8;">اضغط على أي محطة للتفاصيل</span>
+          </h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>المحطة</th><th>اليوم (م)</th><th>الذروة (م)</th><th>توقيت الذروة</th><th>الحالة</th></tr>
+              </thead>
+              <tbody id="overviewTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="stationPane" class="tab-pane">
+        <div class="station-header">
+          <select id="stationSelect"></select>
+          <span class="risk-pill risk-low" id="riskPill">LOW RISK</span>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi"><div class="lbl">ارتفاع الموج (م)</div><div class="val" id="kHs">--</div></div>
+          <div class="kpi"><div class="lbl">فترة الموج (ث)</div><div class="val" id="kWp">--</div></div>
+          <div class="kpi"><div class="lbl">سرعة الرياح (م/ث)</div><div class="val" id="kWs">--</div></div>
+          <div class="kpi"><div class="lbl">اتجاه الموج</div><div class="val" id="kWdir">--</div><div class="sub" id="kWdirTxt"></div></div>
+          <div class="kpi"><div class="lbl">اتجاه الرياح</div><div class="val" id="kWinddir">--</div><div class="sub" id="kWinddirTxt"></div></div>
+          <div class="kpi"><div class="lbl">تاريخ التقرير</div><div class="val" id="kDate" style="font-size:0.84rem;">--</div></div>
+        </div>
+
+        <div class="crit-alert" id="critAlert"></div>
+
+        <div class="box" id="stationChartBox">
+          <h2>
+            <span>توقعات ارتفاع الموج وسرعة الرياح (ساعي)</span>
+            <div class="chart-tools">
+              <button class="chart-tool-btn" id="stZoomIn">+</button>
+              <button class="chart-tool-btn" id="stZoomOut">−</button>
+              <button class="chart-tool-btn" id="stResetZoom">↺ ضبط</button>
+              <button class="chart-tool-btn" id="stFullBtn">⛶ ملء الشاشة</button>
+            </div>
+          </h2>
+          <div class="chart-wrap"><canvas id="forecastChart"></canvas></div>
+        </div>
+
+        <div class="box">
+          <h2>جدول التوقعات اليومية</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>التاريخ</th><th>Hs (م)</th><th>ذروة (م)</th><th>الفترة</th><th>الرياح</th><th>الخطورة</th></tr>
+              </thead>
+              <tbody id="dailyTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="legend">
+        <span><i class="dot" style="background:var(--low)"></i>منخفض (&lt; 1م)</span>
+        <span><i class="dot" style="background:var(--mod)"></i>متوسط (1–2.5م)</span>
+        <span><i class="dot" style="background:var(--high)"></i>مرتفع (&gt; 2.5م)</span>
+      </div>
+    </aside>
+
+    <div id="map"></div>
+  </div>
+
+  <div id="printReport"></div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+  document.addEventListener("DOMContentLoaded", async () => {
+    const MODEL_META = {
+      cofs: {
+        title: "حالة البحر – الساحل الشمالي المصري (COFS GFS)",
+        sub: "الهيئة المصرية العامة لحماية الشواطئ • نظام التنبؤات البحرية (COFS - GFS)",
+        prefix: "COFS",
+        excel: "COFS_Latest.xlsx",
+        label: "COFS - GFS",
+        accent: "#38bdf8",
+        accentBg: "rgba(56, 189, 248, 0.14)",
+        hdrStart: "#0f172a",
+        hdrEnd: "#0c4a6e"
+      },
+      gefs: {
+        title: "حالة البحر – الساحل الشمالي المصري (COFS GEFS)",
+        sub: "الهيئة المصرية العامة لحماية الشواطئ • نظام التنبؤات البحرية (COFS - GEFS P75)",
+        prefix: "COFS_GEFS",
+        excel: "GEFS_Latest.xlsx",
+        label: "COFS - GEFS (P75)",
+        accent: "#f59e0b",
+        accentBg: "rgba(245, 158, 11, 0.16)",
+        hdrStart: "#1c1917",
+        hdrEnd: "#78350f"
+      },
+      wam: {
+        title: "حالة البحر – الساحل الشمالي المصري (WAM)",
+        sub: "الهيئة المصرية العامة لحماية الشواطئ • نظام التنبؤات البحرية (WAM)",
+        prefix: "WAM",
+        excel: "WAM_Latest.xlsx",
+        label: "WAM Model",
+        accent: "#a78bfa",
+        accentBg: "rgba(167, 139, 250, 0.16)",
+        hdrStart: "#17112b",
+        hdrEnd: "#4c1d95"
+      },
+      ecmwf: {
+        title: "حالة البحر – الساحل الشمالي المصري (ECMWF)",
+        sub: "الهيئة المصرية العامة لحماية الشواطئ • نظام التنبؤات البحرية (ECMWF)",
+        prefix: "ECMWF",
+        excel: "ECMWF_Latest.xlsx",
+        label: "ECMWF",
+        accent: "#34d399",
+        accentBg: "rgba(52, 211, 153, 0.16)",
+        hdrStart: "#0b1f1a",
+        hdrEnd: "#065f46"
+      }
+    };
+
+    const map = L.map("map", { zoomControl: true }).setView([31.35, 30.5], 7);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+      attribution: "Tiles &copy; Esri"
+    }).addTo(map);
+    const markerLayer = L.layerGroup().addTo(map);
+
+    let allModels = {};
+    let activeModelKey = "cofs";
+    let appData = null;
+    let currentStation = null;
+    let stationChart = null;
+    let overviewChart = null;
+    let lastUnavailableSubText = "";
+
+    Chart.defaults.animation = false;
+    const zoomOpts = () => ({
+      limits: { x: { minRange: 4 } },
+      pan: { enabled: true, mode: "x" },
+      zoom: { wheel: { enabled: true, modifierKey: "ctrl" }, pinch: { enabled: true }, mode: "x" }
+    });
+
+    function applyModelTheme(modelKey) {
+      const meta = MODEL_META[modelKey] || MODEL_META.cofs;
+      const r = document.documentElement.style;
+      r.setProperty("--accent", meta.accent);
+      r.setProperty("--accent-bg", meta.accentBg);
+      r.setProperty("--hdr-start", meta.hdrStart);
+      r.setProperty("--hdr-end", meta.hdrEnd);
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { t.style.display = "none"; }, 2600);
+    }
+
+    function riskColor(risk) {
+      if (risk === "HIGH RISK") return { bg: "#ff3b30", fg: "#ffffff" };
+      if (risk === "MODERATE RISK") return { bg: "#ffc000", fg: "#000000" };
+      if (risk === "LOW RISK") return { bg: "#00b050", fg: "#ffffff" };
+      return { bg: "#475569", fg: "#ffffff" };
+    }
+
+    function riskClass(risk) {
+      if (risk === "HIGH RISK") return "risk-high";
+      if (risk === "MODERATE RISK") return "risk-mod";
+      if (risk === "LOW RISK") return "risk-low";
+      return "risk-na";
+    }
+
+    function fmt(v, d = 2) {
+      return (v === null || v === undefined || Number.isNaN(Number(v))) ? "N/A" : Number(v).toFixed(d);
+    }
+
+    function fmtAxisTime(t) {
+      const s = String(t || "");
+      if (s.length >= 16) return `${s.slice(8, 10)}/${s.slice(5, 7)} ${s.slice(11, 16)}`;
+      return s.slice(5, 16);
+    }
+
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const riskShort = (r) => String(r || "N/A").replace(" RISK", "");
+
+    function dirInfo(deg) {
+      if (deg === null || deg === undefined || Number.isNaN(Number(deg))) return { main: "N/A", sub: "" };
+      const d = ((Number(deg) % 360) + 360) % 360;
+      const dirs = ["شمالي", "شمالي شرقي", "شرقي", "جنوبي شرقي", "جنوبي", "جنوبي غربي", "غربي", "شمالي غربي"];
+      const rot = (d + 180) % 360;
+      return { main: `${Math.round(d)}° <span class="dir-arrow" style="transform:rotate(${rot}deg)">↑</span>`, sub: dirs[Math.round(d / 45) % 8] };
+    }
+
+    const cairoFmt = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+    const naiveMs = (t) => Date.parse(String(t).replace(" ", "T").slice(0, 19) + "Z");
+    const cairoNowMs = () => naiveMs(cairoFmt.format(new Date()));
+
+    function isUpcoming(t) {
+      const ms = naiveMs(t);
+      return !Number.isNaN(ms) && ms >= cairoNowMs() - 90 * 60 * 1000;
+    }
+
+    function getStationPeak(st) {
+      let peakVal = -1, peakTime = "--";
+      const hourly = st.hourly || [];
+      hourly.forEach(h => {
+        if (h.hs !== null && h.hs > peakVal && isUpcoming(h.time)) { peakVal = h.hs; peakTime = fmtAxisTime(h.time); }
+      });
+      if (peakVal < 0 && hourly.length > 0) {
+        hourly.forEach(h => {
+          if (h.hs !== null && h.hs > peakVal) { peakVal = h.hs; peakTime = fmtAxisTime(h.time); }
+        });
+      }
+      return { peakVal, peakTime };
+    }
+
+    const overviewThresholdPlugin = {
+      id: "overviewThreshold",
+      afterDatasetsDraw(c, _a, opts) {
+        const { ctx, chartArea, scales } = c;
+        if (!chartArea || !scales.y || !scales.x) return;
+        const { left, right, top, bottom } = chartArea;
+        const y125 = scales.y.getPixelForValue(1.25);
+        if (y125 >= top && y125 <= bottom) {
+          ctx.save();
+          ctx.direction = "ltr";
+          ctx.strokeStyle = "#f87171"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(left, y125); ctx.lineTo(right, y125); ctx.stroke();
+          ctx.fillStyle = "#fca5a5"; ctx.font = "bold 10px Segoe UI, Arial"; ctx.textAlign = "right";
+          ctx.fillText("1.25 m Threshold (Rough / High)", right - 6, y125 - 5);
+          ctx.restore();
+        }
+        const curIdx = opts && opts.currentIdx;
+        if (typeof curIdx === "number" && curIdx >= 0) {
+          const xCur = scales.x.getPixelForValue(curIdx);
+          if (xCur >= left && xCur <= right) {
+            ctx.save();
+            ctx.direction = "ltr";
+            ctx.strokeStyle = "rgba(226, 232, 240, 0.8)"; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.4;
+            ctx.beginPath(); ctx.moveTo(xCur, top); ctx.lineTo(xCur, bottom); ctx.stroke();
+            ctx.fillStyle = "#f8fafc"; ctx.font = "bold 10px Segoe UI, Arial"; ctx.textAlign = "left";
+            ctx.fillText("Current (EET)", Math.min(xCur + 5, right - 75), top + 12);
+            ctx.restore();
+          }
+        }
+      }
+    };
+
+    const riskZonesPlugin = {
+      id: "riskZones",
+      beforeDraw(c) {
+        const { ctx, chartArea, scales } = c;
+        if (!chartArea || !scales.y) return;
+        const { left, right, top, bottom } = chartArea;
+        const y = scales.y;
+        const fillZone = (yMin, yMax, color) => {
+          const yTop = Math.max(top, y.getPixelForValue(yMax));
+          const yBot = Math.min(bottom, y.getPixelForValue(yMin));
+          if (yBot > yTop) { ctx.fillStyle = color; ctx.fillRect(left, yTop, right - left, yBot - yTop); }
+        };
+        fillZone(0, 1.0, "rgba(0, 176, 80, 0.10)");
+        fillZone(1.0, 2.5, "rgba(255, 192, 0, 0.12)");
+        fillZone(2.5, y.max, "rgba(255, 59, 48, 0.14)");
+        const y125 = y.getPixelForValue(1.25);
+        if (y125 >= top && y125 <= bottom) {
+          ctx.save(); ctx.strokeStyle = "rgba(245, 158, 11, 0.85)"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.3;
+          ctx.beginPath(); ctx.moveTo(left, y125); ctx.lineTo(right, y125); ctx.stroke(); ctx.restore();
+        }
+      },
+      afterDatasetsDraw(c, _a, opts) {
+        const { ctx, chartArea, scales } = c;
+        if (!chartArea || !scales.x || !opts || opts.peakIdx == null || opts.peakIdx < 0) return;
+        const { left, right, top, bottom } = chartArea;
+        const px = scales.x.getPixelForValue(opts.peakIdx);
+        const accent = (opts && opts.accent) || "#38bdf8";
+        if (px >= left && px <= right) {
+          ctx.save();
+          ctx.direction = "ltr";
+          ctx.strokeStyle = accent; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, bottom); ctx.stroke();
+          ctx.fillStyle = accent; ctx.textAlign = "left"; ctx.font = "bold 10px Segoe UI, Arial";
+          ctx.fillText(`Peak ${opts.peakVal.toFixed(2)}m`, Math.min(px + 4, right - 68), top + 12);
+          ctx.restore();
+        }
+      }
+    };
+
+    const STATION_COLORS = {
+      "Marsa Matruh": "#38bdf8", "Alexandria port": "#fb923c", "Ras Al Tin": "#4ade80",
+      "Alexandria": "#f87171", "Edko": "#c084fc", "Rosetta": "#fbbf24", "Burullus": "#f472b6",
+      "Damietta": "#cbd5e1", "Port Said": "#a3e635", "Lake Bardawil": "#22d3ee", "El-Arish": "#2dd4bf"
+    };
+    const FALLBACK_PALETTE = Object.values(STATION_COLORS);
+
+    const gridColorByMidnight = (c) => {
+      const lbl = c.chart && c.chart.data && c.chart.data.labels ? c.chart.data.labels[c.index] : "";
+      return String(lbl || "").endsWith("00:00") ? "rgba(148,163,184,0.45)" : "rgba(148,163,184,0.08)";
+    };
+
+    function renderOverviewChart(stations) {
+      const allTimes = [...new Set(stations.flatMap(st => (st.hourly || []).map(h => h.time)))].sort();
+      const labels = allTimes.map(fmtAxisTime);
+      const nowMs = cairoNowMs();
+      let currentIdx = -1, bestDiff = Infinity;
+      allTimes.forEach((t, i) => { const d = Math.abs(naiveMs(t) - nowMs); if (d < bestDiff) { bestDiff = d; currentIdx = i; } });
+
+      let maxVal = 1.8;
+      const dense = allTimes.length > 60;
+      const datasets = stations.map((st, idx) => {
+        const color = STATION_COLORS[st.id] || STATION_COLORS[st.name_en] || FALLBACK_PALETTE[idx % FALLBACK_PALETTE.length];
+        const byTime = new Map((st.hourly || []).map(h => [h.time, h.hs]));
+        const data = allTimes.map(t => { const v = byTime.get(t); if (v != null && v > maxVal) maxVal = v; return v ?? null; });
+        return { label: st.name_en || st.id, data, _c: color, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: dense ? 0 : 2.5, pointHoverRadius: 5, pointHitRadius: 8, tension: 0.35, spanGaps: true, fill: false };
+      });
+      const dim = (chart, keep) => chart.data.datasets.forEach((ds, i) => {
+        const on = keep === null || i === keep;
+        ds.borderColor = on ? ds._c : ds._c + "30";
+        ds.borderWidth = keep !== null && on ? 3.5 : 2;
+      });
+
+      const ctx = document.getElementById("overviewChart").getContext("2d");
+      if (overviewChart) overviewChart.destroy();
+      const meta = MODEL_META[activeModelKey];
+      const cfg = {
+        type: "line",
+        data: { labels, datasets },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            title: { display: true, text: `Significant Wave Height (Hs) — ${meta.label} (EET)`, color: meta.accent, font: { size: 11.5, weight: "bold" }, padding: { top: 2, bottom: 8 } },
+            legend: {
+              position: "top", align: "start",
+              labels: { color: "#cbd5e1", usePointStyle: true, pointStyle: "circle", boxWidth: 7, boxHeight: 7, padding: 8, font: { size: 10, weight: "600" } },
+              onHover: (e, item, lg) => { dim(lg.chart, item.datasetIndex); lg.chart.update("none"); },
+              onLeave: (e, item, lg) => { dim(lg.chart, null); lg.chart.update("none"); }
+            },
+            tooltip: {
+              backgroundColor: "rgba(11, 18, 32, 0.95)", titleColor: meta.accent, bodyColor: "#e2e8f0", borderColor: "#263554", borderWidth: 1,
+              itemSort: (a, b) => (b.parsed.y ?? -1) - (a.parsed.y ?? -1),
+              filter: (it) => it.parsed.y !== null,
+              callbacks: { label: (it) => `${it.dataset.label}: ${it.parsed.y.toFixed(2)} m` }
+            },
+            zoom: zoomOpts()
+          },
+          scales: {
+            x: {
+              title: { display: true, text: "التاريخ والساعة (EET)", color: "#94a3b8", font: { size: 10.5, weight: "bold" } },
+              ticks: {
+                color: "#cbd5e1",
+                font: { size: 9.5 },
+                autoSkip: true,
+                maxTicksLimit: 18,
+                minRotation: 90,
+                maxRotation: 90
+              },
+              grid: { color: gridColorByMidnight }
+            },
+            y: { min: 0, suggestedMax: Math.ceil((maxVal + 0.35) * 2) / 2, title: { display: true, text: "Hs (m)", color: "#94a3b8", font: { size: 10.5, weight: "bold" } }, ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "rgba(148,163,184,0.14)" } }
+          }
+        },
+        plugins: [riskZonesPlugin, overviewThresholdPlugin]
+      };
+      cfg.options.plugins.overviewThreshold = { currentIdx };
+      overviewChart = new Chart(ctx, cfg);
+    }
+
+    function renderStation(st) {
+      currentStation = st;
+      const meta = MODEL_META[activeModelKey];
+      document.getElementById("stationSelect").value = st.id;
+      const pill = document.getElementById("riskPill");
+      pill.style.background = "";
+      pill.style.color = "";
+      pill.textContent = st.today.risk || "N/A";
+      pill.className = "risk-pill " + riskClass(st.today.risk);
+
+      document.getElementById("kHs").textContent = fmt(st.today.hs, 2);
+      document.getElementById("kWp").textContent = fmt(st.today.wp, 1);
+      document.getElementById("kWs").textContent = fmt(st.today.ws, 2);
+      const wd = dirInfo(st.today.wdir);
+      document.getElementById("kWdir").innerHTML = wd.main;
+      document.getElementById("kWdirTxt").textContent = wd.sub;
+      const windd = dirInfo(st.today.winddir);
+      document.getElementById("kWinddir").innerHTML = windd.main;
+      document.getElementById("kWinddirTxt").textContent = windd.sub;
+      document.getElementById("kDate").textContent = appData.report_date || "--";
+
+      const hourly = st.hourly || [];
+      const critHours = hourly.filter(h => h.hs !== null && h.hs > 1.25 && isUpcoming(h.time));
+      const critEl = document.getElementById("critAlert");
+      if (critHours.length > 0) {
+        const maxH = critHours.reduce((a, b) => (b.hs > a.hs ? b : a), critHours[0]);
+        critEl.style.display = "block";
+        critEl.textContent = `⚠️ تنبيه: يتجاوز ارتفاع الموج 1.25 م خلال ${critHours.length} فترة رصد (الذروة ${maxH.hs.toFixed(2)} م في ${fmtAxisTime(maxH.time)}).`;
+      } else { critEl.style.display = "none"; }
+
+      const labels = hourly.map(x => fmtAxisTime(x.time));
+      const hsVals = hourly.map(x => x.hs);
+      const wsVals = hourly.map(x => x.ws);
+      let peakIdx = -1, peakVal = -1;
+      hsVals.forEach((v, i) => { if (v !== null && v > peakVal && isUpcoming(hourly[i].time)) { peakVal = v; peakIdx = i; } });
+      if (peakIdx < 0) hsVals.forEach((v, i) => { if (v !== null && v > peakVal) { peakVal = v; peakIdx = i; } });
+
+      const ctx = document.getElementById("forecastChart").getContext("2d");
+      if (stationChart) {
+        stationChart.data.labels = labels;
+        stationChart.data.datasets[0].data = hsVals;
+        stationChart.data.datasets[0].borderColor = meta.accent;
+        stationChart.data.datasets[0].backgroundColor = meta.accentBg;
+        stationChart.data.datasets[1].data = wsVals;
+        stationChart.options.scales.y.suggestedMax = Math.max(2.6, Math.ceil(peakVal + 0.5));
+        stationChart.options.scales.y.title.color = meta.accent;
+        stationChart.options.scales.y.ticks.color = meta.accent;
+        stationChart.options.plugins.riskZones = { peakIdx, peakVal, accent: meta.accent };
+        if (stationChart.resetZoom) stationChart.resetZoom();
+        stationChart.update("none");
+      } else {
+        const cfg = {
+          type: "line",
+          data: {
+            labels,
+            datasets: [
+              { label: "Hs (m)", data: hsVals, borderColor: meta.accent, backgroundColor: meta.accentBg, fill: true, tension: 0.3, pointRadius: 0, borderWidth: 2.2, yAxisID: "y" },
+              { label: "Wind (m/s)", data: wsVals, borderColor: "#cbd5e1", borderDash: [5, 4], tension: 0.3, pointRadius: 0, borderWidth: 1.5, yAxisID: "y1" }
+            ]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: { legend: { labels: { color: "#e2e8f0", font: { size: 11 } } }, zoom: zoomOpts() },
+            scales: {
+              x: {
+                ticks: {
+                  color: "#cbd5e1",
+                  font: { size: 9.5 },
+                  autoSkip: true,
+                  maxTicksLimit: 16,
+                  minRotation: 90,
+                  maxRotation: 90
+                },
+                grid: { color: gridColorByMidnight }
+              },
+              y: { position: "left", min: 0, suggestedMax: Math.max(2.6, Math.ceil(peakVal + 0.5)), title: { display: true, text: "Hs (m)", color: meta.accent }, ticks: { color: meta.accent }, grid: { color: "rgba(148,163,184,0.12)" } },
+              y1: { position: "right", min: 0, title: { display: true, text: "Wind (m/s)", color: "#cbd5e1" }, ticks: { color: "#cbd5e1" }, grid: { drawOnChartArea: false } }
+            }
+          },
+          plugins: [riskZonesPlugin]
+        };
+        cfg.options.plugins.riskZones = { peakIdx, peakVal, accent: meta.accent };
+        stationChart = new Chart(ctx, cfg);
+      }
+
+      const tbody = document.getElementById("dailyTable");
+      tbody.innerHTML = "";
+      (st.daily || []).forEach(d => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>${esc(d.date)}</td><td>${fmt(d.hs_mean, 2)}</td><td style="color:#fde68a;font-weight:700;">${fmt(d.hs_max, 2)}</td><td>${fmt(d.wp, 1)}</td><td>${fmt(d.ws, 2)}</td><td><span class="risk-pill ${riskClass(d.risk)}" style="font-size:0.66rem;padding:2px 7px;">${esc(riskShort(d.risk))}</span></td>`;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function buildWhatsAppText(includeExcelLink = false) {
+      if (!appData || !currentStation) return "";
+      const meta = MODEL_META[activeModelKey];
+      const st = currentStation;
+      const pk = getStationPeak(st);
+      const excelUrl = new URL(appData.excel_file || meta.excel, window.location.href).href;
+      let txt = `🌊 *تقرير حالة البحر (${meta.label}) – ${st.name_ar}*\n`;
+      txt += `📅 التاريخ: ${appData.report_date}\n`;
+      txt += `• ارتفاع الموج اليوم: *${fmt(st.today.hs, 2)} م* (${st.today.risk})\n`;
+      txt += `• فترة الموج: ${fmt(st.today.wp, 1)} ث | سرعة الرياح: ${fmt(st.today.ws, 2)} م/ث\n`;
+      if (pk.peakVal >= 0) txt += `• الذروة المتوقعة: *${pk.peakVal.toFixed(2)} م* (${pk.peakTime})\n`;
+      if (includeExcelLink) txt += `\n📊 *تحميل تقرير الإكسل الكامل (11 محطة):*\n${excelUrl}\n`;
+      txt += `🌐 لوحة المتابعة المباشرة:\n${window.location.href}`;
+      return txt;
+    }
+
+    document.getElementById("waExcelBtn").addEventListener("click", async () => {
+      if (!appData) { showToast("⚠️ غير متاح — لا توجد بيانات للمشاركة."); return; }
+      const meta = MODEL_META[activeModelKey];
+      const excelName = `${meta.prefix}_${appData.report_date || "Latest"}.xlsx`;
+      const excelHref = appData.excel_file || meta.excel;
+      if (navigator.canShare && navigator.share) {
+        try {
+          showToast("جاري تجهيز ملف الإكسل للمشاركة...");
+          const resp = await fetch(excelHref + "?t=" + Date.now());
+          if (resp.ok) {
+            const blob = await resp.blob();
+            const file = new File([blob], excelName, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({ title: `تقرير حالة البحر ${meta.prefix} ${appData.report_date}`, text: buildWhatsAppText(false), files: [file] });
+              return;
+            }
+          }
+        } catch (err) { if (err.name === "AbortError") return; }
+      }
+      window.open(`https://wa.me/?text=${encodeURIComponent(buildWhatsAppText(true))}`, "_blank");
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", async () => {
+      const txt = buildWhatsAppText(true);
+      if (!txt) { showToast("⚠️ غير متاح — لا توجد بيانات للنسخ."); return; }
+      try { await navigator.clipboard.writeText(txt); showToast("✅ تم نسخ ملخص التقرير بنجاح!"); }
+      catch { showToast("تعذر النسخ التلقائي."); }
+    });
+
+    function buildPrintReport() {
+      const box = document.getElementById("printReport");
+      if (!appData) { box.innerHTML = ""; return; }
+      const meta = MODEL_META[activeModelKey];
+      const stations = appData.stations || [];
+      const todayStr = cairoFmt.format(new Date()).slice(0, 10);
+      const dates = [...new Set(stations.flatMap(st => (st.daily || []).map(d => d.date)))].filter(d => d >= todayStr).sort();
+      const pill = (risk, txt) => { const c = riskColor(risk); return `<span class="pr-pill" style="background:${c.bg};color:${c.fg}">${esc(txt)}</span>`; };
+      const rows1 = stations.map(st => {
+        const t = st.today || {}, pk = getStationPeak(st);
+        return `<tr><td class="pr-name">${esc(st.name_ar)} <small dir="ltr">(${esc(st.name_en)})</small></td><td>${fmt(t.hs, 2)}</td><td>${fmt(t.wp, 1)}</td><td>${fmt(t.ws, 2)}</td><td><b>${pk.peakVal >= 0 ? pk.peakVal.toFixed(2) : "--"}</b></td><td dir="ltr">${esc(pk.peakTime)}</td><td>${pill(t.risk, riskShort(t.risk))}</td></tr>`;
+      }).join("");
+      const rows2 = stations.map(st => {
+        const byDate = new Map((st.daily || []).map(d => [d.date, d]));
+        const cells = dates.map(dt => {
+          const d = byDate.get(dt);
+          if (!d) return "<td>--</td>";
+          const c = riskColor(d.risk);
+          return `<td style="background:${c.bg};color:${c.fg};font-weight:700">${fmt(d.hs_max, 2)}</td>`;
+        }).join("");
+        return `<tr><td class="pr-name">${esc(st.name_ar)}</td>${cells}</tr>`;
+      }).join("");
+      box.innerHTML = `
+        <h1>${esc(meta.title)}</h1>
+        <div class="pr-meta">تاريخ التقرير: ${esc(appData.report_date || "--")} &nbsp;|&nbsp; آخر تحديث: ${esc(appData.updated_at || "--")} &nbsp;|&nbsp; النموذج: ${esc(meta.label)}</div>
+        <h2>ملخص المحطات (من الغرب للشرق)</h2>
+        <table><thead><tr><th>المحطة</th><th>Hs اليوم (م)</th><th>الفترة (ث)</th><th>الرياح (م/ث)</th><th>الذروة (م)</th><th>توقيت الذروة</th><th>الحالة</th></tr></thead><tbody>${rows1}</tbody></table>
+        <h2>أقصى ارتفاع موج متوقع يوميًا (م)</h2>
+        <table><thead><tr><th>المحطة</th>${dates.map(d => `<th dir="ltr">${esc(d.slice(5))}</th>`).join("")}</tr></thead><tbody>${rows2}</tbody></table>
+        <div class="pr-foot">منخفض &lt; 1 م • متوسط 1–2.5 م • مرتفع &gt; 2.5 م — الهيئة المصرية العامة لحماية الشواطئ</div>`;
+    }
+
+    let _oldTitle = document.title;
+    window.addEventListener("beforeprint", () => {
+      buildPrintReport();
+      _oldTitle = document.title;
+      document.title = `${MODEL_META[activeModelKey].prefix}_${(appData && appData.report_date) || "Latest"}`;
+    });
+    window.addEventListener("afterprint", () => { document.title = _oldTitle; });
+    document.getElementById("pdfBtn").addEventListener("click", () => {
+      if (!appData) { showToast("⚠️ غير متاح — لا توجد بيانات للطباعة."); return; }
+      showToast("اختر «حفظ كـ PDF» من نافذة الطباعة");
+      setTimeout(() => window.print(), 400);
+    });
+
+    function redrawUnavailableIfNeeded() {
+      if (!appData) {
+        drawUnavailableCanvas("overviewChart", lastUnavailableSubText);
+        drawUnavailableCanvas("forecastChart", lastUnavailableSubText);
+      }
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(btn.dataset.tab).classList.add("active");
+        setTimeout(() => {
+          if (overviewChart) overviewChart.resize();
+          if (stationChart) stationChart.resize();
+          redrawUnavailableIfNeeded();
+        }, 60);
+      });
+    });
+
+    const mainLayout = document.getElementById("mainLayout");
+    const expandBtn = document.getElementById("expandBtn");
+    expandBtn.addEventListener("click", () => {
+      const isExpanded = mainLayout.classList.toggle("expanded");
+      expandBtn.textContent = isExpanded ? "✕ العودة للخريطة" : "⛶ تكبير لكامل الصفحة";
+      if (!isExpanded) setTimeout(() => map.invalidateSize(), 260);
+      setTimeout(() => {
+        if (overviewChart) overviewChart.resize();
+        if (stationChart) stationChart.resize();
+        redrawUnavailableIfNeeded();
+      }, 260);
+    });
+
+    function toggleChartFullscreen(boxId, btnId, getChart) {
+      const box = document.getElementById(boxId), btn = document.getElementById(btnId);
+      const isFull = box.classList.toggle("chart-fullscreen");
+      btn.textContent = isFull ? "✕ إغلاق" : "⛶ ملء الشاشة";
+      setTimeout(() => {
+        const ch = getChart();
+        if (ch) ch.resize();
+        redrawUnavailableIfNeeded();
+      }, 60);
+    }
+
+    document.getElementById("ovZoomIn").addEventListener("click", () => overviewChart && overviewChart.zoom && overviewChart.zoom(1.25));
+    document.getElementById("ovZoomOut").addEventListener("click", () => overviewChart && overviewChart.zoom && overviewChart.zoom(0.8));
+    document.getElementById("ovResetZoom").addEventListener("click", () => overviewChart && overviewChart.resetZoom && overviewChart.resetZoom());
+    document.getElementById("ovFullBtn").addEventListener("click", () => toggleChartFullscreen("overviewChartBox", "ovFullBtn", () => overviewChart));
+    document.getElementById("stZoomIn").addEventListener("click", () => stationChart && stationChart.zoom && stationChart.zoom(1.25));
+    document.getElementById("stZoomOut").addEventListener("click", () => stationChart && stationChart.zoom && stationChart.zoom(0.8));
+    document.getElementById("stResetZoom").addEventListener("click", () => stationChart && stationChart.resetZoom && stationChart.resetZoom());
+    document.getElementById("stFullBtn").addEventListener("click", () => toggleChartFullscreen("stationChartBox", "stFullBtn", () => stationChart));
+
+    function getLatestDataInfo(data) {
+      let maxMs = -Infinity, lastTime = null;
+      (data && data.stations || []).forEach(st => {
+        (st.hourly || []).forEach(h => {
+          if (h.hs !== null && h.hs !== undefined) {
+            const ms = naiveMs(h.time);
+            if (!Number.isNaN(ms) && ms > maxMs) {
+              maxMs = ms;
+              lastTime = h.time;
+            }
+          }
+        });
+      });
+      return { maxMs, lastTime };
+    }
+
+    function isModelFresh(data) {
+      if (!data || !data.stations || data.stations.length === 0) return false;
+      const { maxMs } = getLatestDataInfo(data);
+      return Number.isFinite(maxMs) && maxMs >= cairoNowMs();
+    }
+
+    function drawUnavailableCanvas(canvasId, subText) {
+      const cv = document.getElementById(canvasId);
+      if (!cv) return;
+      const rect = cv.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      cv.width = rect.width;
+      cv.height = rect.height;
+      const ctx = cv.getContext("2d");
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.fillStyle = "#fde68a";
+      ctx.font = "bold 18px 'Segoe UI', Tahoma, Arial";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("⚠️ غير متاح", cv.width / 2, cv.height / 2 - 12);
+      if (subText) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "13px 'Segoe UI', Tahoma, Arial";
+        ctx.fillText(subText, cv.width / 2, cv.height / 2 + 16);
+      }
+    }
+
+    function showNoDataState(modelKey, lastTime = null) {
+      activeModelKey = modelKey;
+      appData = null;
+      currentStation = null;
+      applyModelTheme(modelKey);
+      const meta = MODEL_META[modelKey] || MODEL_META.cofs;
+
+      document.querySelectorAll(".model-btn").forEach(b => b.classList.toggle("active", b.dataset.model === modelKey));
+      document.getElementById("pageTitle").textContent = meta.title;
+      document.getElementById("pageSub").textContent = meta.sub;
+
+      const lastLabel = lastTime ? `آخر بيانات كانت: ${fmtAxisTime(lastTime)}` : "لا توجد بيانات حالية لهذا المصدر";
+      lastUnavailableSubText = lastLabel;
+
+      const ub = document.getElementById("updatedBadge");
+      ub.textContent = lastTime ? `⚠️ غير متاح (${lastLabel})` : "⚠️ غير متاح";
+      ub.classList.add("alert");
+
+      document.getElementById("peakBadge").textContent = "أعلى موجة متوقعة: غير متاح";
+      const excelBtn = document.getElementById("excelBtn");
+      excelBtn.style.opacity = "0.45";
+      excelBtn.style.pointerEvents = "none";
+
+      const pill = document.getElementById("riskPill");
+      pill.textContent = "غير متاح";
+      pill.className = "risk-pill risk-na";
+
+      document.getElementById("stationSelect").innerHTML = `<option value="">غير متاح</option>`;
+      ["kHs", "kWp", "kWs", "kWdir", "kWinddir", "kDate"].forEach(id => { document.getElementById(id).textContent = "غير متاح"; });
+      ["kWdirTxt", "kWinddirTxt"].forEach(id => { document.getElementById(id).textContent = ""; });
+      document.getElementById("critAlert").style.display = "none";
+
+      document.getElementById("overviewTable").innerHTML =
+        `<tr><td colspan="5" style="padding:18px;color:#fde68a;font-weight:700;">⚠️ غير متاح — ${esc(lastLabel)}</td></tr>`;
+      document.getElementById("dailyTable").innerHTML =
+        `<tr><td colspan="6" style="padding:14px;color:#fde68a;">غير متاح</td></tr>`;
+
+      markerLayer.clearLayers();
+      if (overviewChart) { overviewChart.destroy(); overviewChart = null; }
+      if (stationChart) { stationChart.destroy(); stationChart = null; }
+      drawUnavailableCanvas("overviewChart", lastLabel);
+      drawUnavailableCanvas("forecastChart", lastLabel);
+      showToast("⚠️ غير متاح — لا توجد توقعات حالية لهذا المصدر.");
+    }
+
+    function switchModel(modelKey) {
+      const data = allModels[modelKey];
+      if (!data || !data.stations || data.stations.length === 0) {
+        showNoDataState(modelKey, null);
+        return;
+      }
+
+      const { maxMs, lastTime } = getLatestDataInfo(data);
+      if (!Number.isFinite(maxMs) || maxMs < cairoNowMs()) {
+        showNoDataState(modelKey, lastTime);
+        return;
+      }
+
+      activeModelKey = modelKey;
+      appData = data;
+      applyModelTheme(modelKey);
+      const meta = MODEL_META[modelKey];
+
+      document.querySelectorAll(".model-btn").forEach(b => b.classList.toggle("active", b.dataset.model === modelKey));
+      document.getElementById("pageTitle").textContent = meta.title;
+      document.getElementById("pageSub").textContent = meta.sub;
+
+      const ub = document.getElementById("updatedBadge");
+      const updStr = data.updated_at || "--";
+      const m = updStr.match(/^(\d{4}-\d{2}-\d{2}\s\d{2}:\d{2})/);
+      const isStale = m && (cairoNowMs() - naiveMs(m[1])) > 12 * 3600 * 1000;
+
+      if (isStale) {
+        ub.textContent = `⚠️ آخر تحديث للبيانات كان: ${updStr}`;
+        ub.classList.add("alert");
+      } else {
+        ub.textContent = `آخر تحديث: ${updStr}`;
+        ub.classList.remove("alert");
+      }
+
+      const excelBtn = document.getElementById("excelBtn");
+      excelBtn.style.opacity = "";
+      excelBtn.style.pointerEvents = "";
+      excelBtn.href = data.excel_file || meta.excel;
+      excelBtn.setAttribute("download", `${meta.prefix}_${data.report_date || "Latest"}.xlsx`);
+
+      const select = document.getElementById("stationSelect");
+      const overviewBody = document.getElementById("overviewTable");
+      const prevStationId = currentStation ? currentStation.id : "Damietta";
+      select.innerHTML = "";
+      overviewBody.innerHTML = "";
+      markerLayer.clearLayers();
+
+      const stations = data.stations || [];
+      let maxPeak = -1, maxStation = "--";
+
+      stations.forEach(st => {
+        st.today = st.today || {};
+        const opt = document.createElement("option");
+        opt.value = st.id;
+        opt.textContent = `${st.name_ar} (${st.name_en})`;
+        select.appendChild(opt);
+
+        const pk = getStationPeak(st);
+        if (pk.peakVal > maxPeak) { maxPeak = pk.peakVal; maxStation = st.name_ar; }
+
+        const tr = document.createElement("tr");
+        tr.className = "clickable";
+        tr.tabIndex = 0;
+        tr.innerHTML = `
+          <td style="font-weight:700;text-align:right;padding-right:8px;">${esc(st.name_ar)}</td>
+          <td>${fmt(st.today.hs, 2)}</td>
+          <td style="font-weight:700;color:${meta.accent};">${pk.peakVal >= 0 ? pk.peakVal.toFixed(2) : "--"}</td>
+          <td style="font-size:0.72rem;color:#cbd5e1;" dir="ltr">${esc(pk.peakTime)}</td>
+          <td><span class="risk-pill ${riskClass(st.today.risk)}" style="font-size:0.65rem;padding:2px 7px;">${esc(riskShort(st.today.risk))}</span></td>
+        `;
+        const openSt = () => { renderStation(st); map.panTo([st.lat, st.lon]); document.querySelector('[data-tab="stationPane"]').click(); };
+        tr.addEventListener("click", openSt);
+        tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSt(); } });
+        overviewBody.appendChild(tr);
+
+        const rc = riskColor(st.today.risk);
+        const icon = L.divIcon({
+          className: "",
+          html: `<div class="st-marker"><div class="st-badge" style="background:${rc.bg};color:${rc.fg};">${fmt(st.today.hs, 2)} م</div><div class="st-name">${esc(st.name_ar)}</div></div>`,
+          iconSize: [0, 0]
+        });
+        L.marker([st.lat, st.lon], { icon, title: st.name_ar, riseOnHover: true }).addTo(markerLayer)
+          .on("click", () => { renderStation(st); document.querySelector('[data-tab="stationPane"]').click(); });
+      });
+
+      document.getElementById("peakBadge").textContent = maxPeak >= 0 ? `أعلى موجة متوقعة: ${maxPeak.toFixed(2)} م (${maxStation})` : "أعلى موجة متوقعة: --";
+      renderOverviewChart(stations);
+
+      const targetSt = stations.find(x => x.id === prevStationId) || stations[0];
+      if (targetSt) renderStation(targetSt);
+    }
+
+    document.getElementById("stationSelect").addEventListener("change", (e) => {
+      if (!appData) return;
+      const st = (appData.stations || []).find(x => x.id === e.target.value);
+      if (st) { renderStation(st); map.panTo([st.lat, st.lon]); }
+    });
+
+    document.querySelectorAll(".model-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchModel(btn.dataset.model));
+    });
+
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") document.querySelectorAll(".chart-fullscreen .chart-tools .chart-tool-btn:last-child").forEach(b => b.click());
+    });
+
+    allModels = await window.__allDataP;
+    const firstFresh = ["cofs", "gefs", "ecmwf", "wam"].find(k => isModelFresh(allModels[k]));
+    if (firstFresh) switchModel(firstFresh);
+    else showNoDataState("cofs", getLatestDataInfo(allModels.cofs).lastTime);
+  });
+  </script>
+</body>
+</html>

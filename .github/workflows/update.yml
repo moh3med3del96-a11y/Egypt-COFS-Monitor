@@ -1,0 +1,61 @@
+name: Update Marine Forecast (COFS GFS - GEFS - WAM - ECMWF)
+
+on:
+  schedule:
+    - cron: '0 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: marine-forecast-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Fetch COFS (GFS & GEFS), WAM & ECMWF data
+        env:
+          COFS_USER: ${{ secrets.COFS_USER }}
+          COFS_PASS: ${{ secrets.COFS_PASS }}
+        run: python update_data.py
+
+      - name: Commit and keep only last 2 versions
+        run: |
+          git config user.name "Marine Auto-Updater"
+          git config user.email "actions@github.com"
+
+          for f in data.json COFS_Latest.xlsx data_gefs.json GEFS_Latest.xlsx data_wam.json WAM_Latest.xlsx data_ecmwf.json ECMWF_Latest.xlsx High_Waves_Log.xlsx; do
+            if [ -s "$f" ]; then
+              git add "$f"
+            fi
+          done
+
+          if git diff --staged --quiet; then
+            echo "No new valid data. Keeping existing forecasts."
+            exit 0
+          fi
+
+          git commit -m "Auto-update marine forecasts"
+          PREV_MSG=$(git log -1 --format=%s HEAD~1)
+          NEW_ROOT=$(git commit-tree HEAD~1^{tree} -m "$PREV_MSG")
+          NEW_HEAD=$(git commit-tree HEAD^{tree} -p "$NEW_ROOT" -m "Auto-update marine forecasts")
+          git reset --hard "$NEW_HEAD"
+          git push --force origin main

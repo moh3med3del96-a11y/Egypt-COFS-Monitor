@@ -1,0 +1,7 @@
+requests
+urllib3
+numpy
+pandas
+matplotlib
+openpyxl
+beautifulsoup4
